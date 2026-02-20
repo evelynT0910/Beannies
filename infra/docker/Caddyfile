@@ -1,0 +1,5 @@
+:80 {
+  reverse_proxy /api/compute/* compute:8000
+  reverse_proxy /* web:3000
+}
+

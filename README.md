@@ -1,31 +1,28 @@
-Beannies 是一个面向拼豆爱好者的工具网站。我想把“图纸制作”和“拼豆管理”放到同一个地方，让从一张图片到一份可制作的清单变得更顺、更省心。
+# Bead Studio
 
-## 为什么想做这个
+Monorepo structure for production-focused bead pattern generation and editing.
 
-做拼豆的时候，我最常遇到的几个麻烦是：图纸要在不同工具之间来回切、调色和统计数量很花时间、做着做着会忘记进度或临时发现缺色。拼豆本来是一件很有成就感的事，但这些重复步骤会把热情消耗掉。
+## Layout
 
-我希望 Beannies 能把这些琐碎的环节尽量简化，让大家把精力放回到“做出来”和“做得更好看”上。
+- `apps/web`: Next.js application (UI, editor, lightweight API routes)
+- `services/compute`: Python FastAPI compute service (heavy pipelines)
+- `packages/shared`: shared types and utilities
+- `infra`: local/devops deployment assets
+- `docs`: product and technical specs
 
-## v1预期功能
+## Quick Start (Web)
 
-- 项目/作品管理
-  能创建一个作品项目，保存名称、备注和状态，方便随时回来继续做。
+1. `cd apps/web`
+2. `npm install`
+3. `npm run dev`
 
-- 图片导入并生成像素图预览
-  上传图片后可以调整像素尺寸，得到清晰的像素化预览，作为图纸的基础。
+Or from repo root:
 
-- 生成调色板与用量清单
-  限制颜色数量（例如 8/16/32 色），输出每种颜色需要多少豆的统计清单。
+1. `npm run dev`
 
-- 库存与缺豆清单
-  录入已有库存后，能自动算出缺哪些颜色、缺多少，方便提前备料。
+## Current State
 
-## 后续计划
+- Existing app has been moved to `apps/web`.
+- Compute service is scaffolded in `services/compute` for gradual migration of heavy algorithms.
+- Shared types/utilities scaffolded in `packages/shared`.
 
-- 更好用的图纸编辑：支持手动修正像素、局部改色、常用操作（如填充/橡皮），让图纸更容易调到满意的效果。
-
-- 更贴近实际的用豆管理：做进度记录、制作中的“已用/剩余”提示，生成更清晰的备料与采购清单。
-
-- 颜色体系更完善：支持不同品牌/色号的管理与替代建议，减少“颜色对不上”的问题。
-
-- 导出与分享更方便：导出高清图纸、打印友好的清单，或者生成可分享的作品页面。
