@@ -5,11 +5,17 @@ import { useParams } from 'next/navigation';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState } from 'react';
 
-import { db, type Pattern } from '@/services/db/db';
+import { db, type Pattern, type SubjectHint } from '@/services/db/db';
 import {
   computeAspectFitSize,
   readImageDimensions,
 } from '@/features/patterns/pattern.canvas';
+import {
+  clearProjectImageDraft,
+  getProjectImageDraft,
+  saveProjectImageDraft,
+  toFile,
+} from '@/features/patterns/pattern.draft.service';
 import {
   getLatestPatternByProjectId,
   saveQuantizedPattern,
@@ -32,7 +38,74 @@ import {
 } from '@/features/patterns/pattern.render';
 
 const pickedImageCacheByProjectId = new Map<string, File>();
+const subjectHintCacheByProjectId = new Map<string, SubjectHint | null>();
 const patternCacheByProjectId = new Map<string, Pattern>();
+
+const DEFAULT_WIDTH = 64;
+const DEFAULT_HEIGHT = 64;
+const DEFAULT_LOCK_ASPECT = true;
+const DEFAULT_MODE: QuantizeMode = 'full';
+const DEFAULT_QUALITY: QuantizeQuality = 'balanced';
+const DEFAULT_OUTLINE_TONE: OutlineTone = 'dark';
+const DEFAULT_OUTLINE_WIDTH = 1;
+const SETTINGS_STORAGE_PREFIX = 'beannies:project:generate-settings:v1:';
+
+type ProjectGenerateSettings = {
+  width: number;
+  height: number;
+  lockAspect: boolean;
+  brandId: string;
+  mode: QuantizeMode;
+  quality: QuantizeQuality;
+  outlineTone: OutlineTone;
+  outlineWidth: number;
+};
+
+function getSettingsStorageKey(projectId: string) {
+  return `${SETTINGS_STORAGE_PREFIX}${projectId}`;
+}
+
+function parseSettings(projectId: string): ProjectGenerateSettings | null {
+  if (typeof window === 'undefined') return null;
+  const raw = window.localStorage.getItem(getSettingsStorageKey(projectId));
+  if (!raw) return null;
+
+  try {
+    const parsed = JSON.parse(raw) as Partial<ProjectGenerateSettings>;
+    const mode: QuantizeMode =
+      parsed.mode === 'subject' || parsed.mode === 'full' ? parsed.mode : DEFAULT_MODE;
+    const quality: QuantizeQuality =
+      parsed.quality === 'clean' || parsed.quality === 'detailed' || parsed.quality === 'balanced'
+        ? parsed.quality
+        : DEFAULT_QUALITY;
+    const outlineTone: OutlineTone =
+      parsed.outlineTone === 'none' || parsed.outlineTone === 'black' || parsed.outlineTone === 'dark'
+        ? parsed.outlineTone
+        : DEFAULT_OUTLINE_TONE;
+
+    return {
+      width: clampSize(parsed.width ?? DEFAULT_WIDTH),
+      height: clampSize(parsed.height ?? DEFAULT_HEIGHT),
+      lockAspect:
+        typeof parsed.lockAspect === 'boolean' ? parsed.lockAspect : DEFAULT_LOCK_ASPECT,
+      brandId:
+        typeof parsed.brandId === 'string' && parsed.brandId
+          ? parsed.brandId
+          : DEFAULT_BRAND_ID,
+      mode,
+      quality,
+      outlineTone,
+      outlineWidth: clamp(Number(parsed.outlineWidth ?? DEFAULT_OUTLINE_WIDTH), 0, 2),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function persistSettings(projectId: string, settings: ProjectGenerateSettings) {
+  if (typeof window === 'undefined') return;
+  window.localStorage.setItem(getSettingsStorageKey(projectId), JSON.stringify(settings));
+}
 
 function clampSize(v: number) {
   const n = Math.floor(v);
@@ -46,7 +119,6 @@ function clamp(v: number, min: number, max: number) {
 
 type CropRect = { x: number; y: number; w: number; h: number };
 type CropHandle = 'move' | 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
-type SubjectHint = { x: number; y: number; w: number; h: number };
 
 export default function ProjectDetailPage() {
   const params = useParams<{ id: string }>();
@@ -54,19 +126,20 @@ export default function ProjectDetailPage() {
 
   const project = useLiveQuery(async () => db.projects.get(projectId), [projectId]);
 
-  const [width, setWidth] = useState(64);
-  const [height, setHeight] = useState(64);
+  const [width, setWidth] = useState(DEFAULT_WIDTH);
+  const [height, setHeight] = useState(DEFAULT_HEIGHT);
   const [aspectRatio, setAspectRatio] = useState(1);
-  const [lockAspect, setLockAspect] = useState(true);
+  const [lockAspect, setLockAspect] = useState(DEFAULT_LOCK_ASPECT);
   const [brandId, setBrandId] = useState(DEFAULT_BRAND_ID);
-  const [mode, setMode] = useState<QuantizeMode>('full');
-  const [quality, setQuality] = useState<QuantizeQuality>('balanced');
-  const [outlineTone, setOutlineTone] = useState<OutlineTone>('dark');
-  const [outlineWidth, setOutlineWidth] = useState(1);
+  const [mode, setMode] = useState<QuantizeMode>(DEFAULT_MODE);
+  const [quality, setQuality] = useState<QuantizeQuality>(DEFAULT_QUALITY);
+  const [outlineTone, setOutlineTone] = useState<OutlineTone>(DEFAULT_OUTLINE_TONE);
+  const [outlineWidth, setOutlineWidth] = useState(DEFAULT_OUTLINE_WIDTH);
   const [subjectHint, setSubjectHint] = useState<SubjectHint | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [status, setStatus] = useState('');
   const [saving, setSaving] = useState(false);
+  const [settingsLoadedProjectId, setSettingsLoadedProjectId] = useState<string | null>(null);
   const [cropOpen, setCropOpen] = useState(false);
   const [cropSourceFile, setCropSourceFile] = useState<File | null>(null);
   const [cropSourceUrl, setCropSourceUrl] = useState<string | null>(null);
@@ -82,7 +155,7 @@ export default function ProjectDetailPage() {
   const cropImgRef = useRef<HTMLImageElement | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const previewRef = useRef<HTMLCanvasElement | null>(null);
+  const [previewCanvas, setPreviewCanvas] = useState<HTMLCanvasElement | null>(null);
 
   const latestPattern = useLiveQuery(
     async () => getLatestPatternByProjectId(projectId),
@@ -91,6 +164,93 @@ export default function ProjectDetailPage() {
   const [displayPattern, setDisplayPattern] = useState<Pattern | undefined>(() =>
     patternCacheByProjectId.get(projectId),
   );
+
+  useEffect(() => {
+    setSettingsLoadedProjectId(null);
+    const restored = parseSettings(projectId);
+    if (restored) {
+      setWidth(restored.width);
+      setHeight(restored.height);
+      setLockAspect(restored.lockAspect);
+      setBrandId(restored.brandId);
+      setMode(restored.mode);
+      setQuality(restored.quality);
+      setOutlineTone(restored.outlineTone);
+      setOutlineWidth(restored.outlineWidth);
+    } else {
+      setWidth(DEFAULT_WIDTH);
+      setHeight(DEFAULT_HEIGHT);
+      setLockAspect(DEFAULT_LOCK_ASPECT);
+      setBrandId(DEFAULT_BRAND_ID);
+      setMode(DEFAULT_MODE);
+      setQuality(DEFAULT_QUALITY);
+      setOutlineTone(DEFAULT_OUTLINE_TONE);
+      setOutlineWidth(DEFAULT_OUTLINE_WIDTH);
+    }
+    setSettingsLoadedProjectId(projectId);
+  }, [projectId]);
+
+  useEffect(() => {
+    if (settingsLoadedProjectId !== projectId) return;
+    try {
+      persistSettings(projectId, {
+        width: clampSize(width),
+        height: clampSize(height),
+        lockAspect,
+        brandId,
+        mode,
+        quality,
+        outlineTone,
+        outlineWidth: clamp(outlineWidth, 0, 2),
+      });
+    } catch {
+      // Ignore localStorage failures without breaking generation flow.
+    }
+  }, [
+    projectId,
+    settingsLoadedProjectId,
+    width,
+    height,
+    lockAspect,
+    brandId,
+    mode,
+    quality,
+    outlineTone,
+    outlineWidth,
+  ]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function refreshLatestPattern() {
+      const latest = await getLatestPatternByProjectId(projectId);
+      if (!latest || cancelled) return;
+      patternCacheByProjectId.set(projectId, latest);
+      setDisplayPattern(latest);
+    }
+
+    void refreshLatestPattern();
+
+    const onFocus = () => {
+      void refreshLatestPattern();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshLatestPattern();
+      }
+    };
+
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('pageshow', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('pageshow', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [projectId]);
 
   useEffect(() => {
     setDisplayPattern(patternCacheByProjectId.get(projectId));
@@ -107,7 +267,7 @@ export default function ProjectDetailPage() {
   useEffect(() => {
     if (!patternForView) return;
 
-    const canvas = previewRef.current;
+    const canvas = previewCanvas;
     if (!canvas) return;
 
     const cellSize = suggestChartCellSize(patternForView.width, patternForView.height, 700, 10, 22);
@@ -120,33 +280,98 @@ export default function ProjectDetailPage() {
     if (!ctx) return;
 
     drawPatternChartToCanvas(ctx, patternForView, { cellSize, axisSize: 28, showLabels: true });
-  }, [patternForView]);
+  }, [patternForView, previewCanvas]);
 
   useEffect(() => {
-    const cachedFile = pickedImageCacheByProjectId.get(projectId);
-    if (!cachedFile) return;
+    let cancelled = false;
+    if (settingsLoadedProjectId !== projectId) return () => {};
 
-    setFile(cachedFile);
+    async function restorePickedImage() {
+      const cachedFile = pickedImageCacheByProjectId.get(projectId);
+      if (cachedFile) {
+        if (cancelled) return;
+        setFile(cachedFile);
+        setSubjectHint(subjectHintCacheByProjectId.get(projectId) ?? null);
 
-    void readImageDimensions(cachedFile).then((dims) => {
-      const nextRatio = dims.width > 0 && dims.height > 0 ? dims.width / dims.height : 1;
-      setAspectRatio(nextRatio);
+        const dims = await readImageDimensions(cachedFile);
+        if (cancelled) return;
+        const nextRatio = dims.width > 0 && dims.height > 0 ? dims.width / dims.height : 1;
+        setAspectRatio(nextRatio);
 
-      if (lockAspect) {
-        const fit = computeAspectFitSize(dims.width, dims.height, clampSize(width), clampSize(height));
-        setWidth(fit.width);
-        setHeight(fit.height);
+        if (lockAspect) {
+          const fit = computeAspectFitSize(
+            dims.width,
+            dims.height,
+            clampSize(width),
+            clampSize(height),
+          );
+          setWidth(fit.width);
+          setHeight(fit.height);
+        }
+        return;
       }
-    });
-  }, [projectId]);
 
-  async function onPickFile(nextFile: File | null) {
+      try {
+        const draft = await getProjectImageDraft(projectId);
+        if (!draft || cancelled) return;
+        const restoredFile = toFile(draft);
+        const restoredHint = draft.subjectHint ?? null;
+        pickedImageCacheByProjectId.set(projectId, restoredFile);
+        subjectHintCacheByProjectId.set(projectId, restoredHint);
+        setFile(restoredFile);
+        setSubjectHint(restoredHint);
+
+        const dims = await readImageDimensions(restoredFile);
+        if (cancelled) return;
+        const nextRatio = dims.width > 0 && dims.height > 0 ? dims.width / dims.height : 1;
+        setAspectRatio(nextRatio);
+
+        if (lockAspect) {
+          const fit = computeAspectFitSize(
+            dims.width,
+            dims.height,
+            clampSize(width),
+            clampSize(height),
+          );
+          setWidth(fit.width);
+          setHeight(fit.height);
+        }
+      } catch {
+        // Silently fallback to current behavior when draft restore fails.
+      }
+    }
+
+    void restorePickedImage();
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, settingsLoadedProjectId]);
+
+  async function onPickFile(nextFile: File | null, nextHint?: SubjectHint | null) {
+    const hintToPersist = nextHint === undefined ? subjectHint : nextHint;
     setFile(nextFile);
     if (nextFile) {
       pickedImageCacheByProjectId.set(projectId, nextFile);
+      subjectHintCacheByProjectId.set(projectId, hintToPersist ?? null);
+      setSubjectHint(hintToPersist ?? null);
+      try {
+        await saveProjectImageDraft({
+          projectId,
+          file: nextFile,
+          subjectHint: hintToPersist ?? null,
+        });
+      } catch {
+        setStatus('Image draft cache failed to save. Refresh may require re-selecting the file.');
+      }
     } else {
       pickedImageCacheByProjectId.delete(projectId);
+      subjectHintCacheByProjectId.delete(projectId);
       setSubjectHint(null);
+      try {
+        await clearProjectImageDraft(projectId);
+      } catch {
+        setStatus('Image draft cache failed to clear.');
+      }
     }
     if (!nextFile) return;
 
@@ -174,7 +399,6 @@ export default function ProjectDetailPage() {
 
   async function onChooseFileWithCrop(nextFile: File | null) {
     if (!nextFile) {
-      await onPickFile(null);
       return;
     }
 
@@ -223,9 +447,9 @@ export default function ProjectDetailPage() {
 
     const base = cropSourceName.replace(/\.[^.]+$/, '') || 'crop';
     const croppedFile = new File([blob], `${base}-crop.png`, { type: 'image/png' });
-    setSubjectHint({ x: 0, y: 0, w: 1, h: 1 });
+    const nextHint: SubjectHint = { x: 0, y: 0, w: 1, h: 1 };
     resetCropModal();
-    await onPickFile(croppedFile);
+    await onPickFile(croppedFile, nextHint);
   }
 
   function updateCropByPointer(clientX: number, clientY: number) {
@@ -456,6 +680,15 @@ export default function ProjectDetailPage() {
                   e.currentTarget.value = '';
                 }}
               />
+              {file && (
+                <button
+                  type="button"
+                  className="mt-2 rounded border px-2 py-1 text-xs text-gray-700 hover:bg-gray-50"
+                  onClick={() => void onPickFile(null, null)}
+                >
+                  Remove image
+                </button>
+              )}
             </div>
 
             <label className="space-y-1 text-sm block">
@@ -577,7 +810,7 @@ export default function ProjectDetailPage() {
                 <div className="mt-3 flex gap-4">
                   <div className="w-full overflow-auto rounded border bg-white p-2">
                     <canvas
-                      ref={previewRef}
+                      ref={setPreviewCanvas}
                       className="block h-auto w-full"
                       style={{ imageRendering: 'pixelated' }}
                     />
@@ -693,19 +926,18 @@ export default function ProjectDetailPage() {
                   const original = cropSourceFile;
                   const img = cropImgRef.current;
                   const rect = cropRect;
+                  let nextHint: SubjectHint | null = null;
                   if (img && rect && rect.w >= 2 && rect.h >= 2) {
-                    setSubjectHint({
+                    nextHint = {
                       x: clamp(rect.x / Math.max(1, img.clientWidth), 0, 1),
                       y: clamp(rect.y / Math.max(1, img.clientHeight), 0, 1),
                       w: clamp(rect.w / Math.max(1, img.clientWidth), 0, 1),
                       h: clamp(rect.h / Math.max(1, img.clientHeight), 0, 1),
-                    });
-                  } else {
-                    setSubjectHint(null);
+                    };
                   }
                   resetCropModal();
                   if (!original) return;
-                  await onPickFile(original);
+                  await onPickFile(original, nextHint);
                 }}
               >
                 Use original

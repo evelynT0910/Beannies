@@ -38,10 +38,29 @@ export type Pattern = {
   updatedAt: number;
 };
 
+export type SubjectHint = {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+};
+
+export type ProjectImageDraft = {
+  projectId: string;
+  blob: Blob;
+  name: string;
+  type: string;
+  lastModified: number;
+  size: number;
+  subjectHint?: SubjectHint | null;
+  updatedAt: number;
+};
+
 class BeanniesDB extends Dexie {
   projects!: Table<Project, string>;
   inventory!: Table<InventoryItem, string>;
   patterns!: Table<Pattern, string>;
+  projectImageDrafts!: Table<ProjectImageDraft, string>;
 
   constructor() {
     super('beannies');
@@ -67,6 +86,13 @@ class BeanniesDB extends Dexie {
       projects: 'id, updatedAt, createdAt, status',
       inventory: 'id, color, updatedAt',
       patterns: 'id, projectId, brandId, updatedAt, createdAt',
+    });
+
+    this.version(5).stores({
+      projects: 'id, updatedAt, createdAt, status',
+      inventory: 'id, color, updatedAt',
+      patterns: 'id, projectId, brandId, updatedAt, createdAt',
+      projectImageDrafts: 'projectId, updatedAt',
     });
   }
 }
