@@ -4,6 +4,7 @@ export type GeneratePatternParams = {
   height: number;
   preserveAspectRatio: boolean;
   brandId: string;
+  colorSetSize: number;
   mode: 'full' | 'subject';
   quality: 'clean' | 'balanced' | 'detailed';
   outlineTone: 'none' | 'dark' | 'black';
@@ -30,6 +31,7 @@ export async function generatePattern(params: GeneratePatternParams): Promise<Ge
   body.set('height', String(params.height));
   body.set('preserveAspectRatio', String(params.preserveAspectRatio));
   body.set('brandId', params.brandId);
+  body.set('colorSetSize', String(params.colorSetSize));
   body.set('mode', params.mode);
   body.set('quality', params.quality);
   body.set('outlineTone', params.outlineTone);
@@ -51,4 +53,3 @@ export async function generatePattern(params: GeneratePatternParams): Promise<Ge
   }
   return data;
 }
-

@@ -1,12 +1,14 @@
-'use client';
+﻿'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/services/db/db';
 import { createProject, deleteProject } from '@/features/projects/project.service';
 import { useState } from 'react';
 
 export default function ProjectsPage() {
+  const router = useRouter();
   const projects = useLiveQuery(
     async () => db.projects.orderBy('updatedAt').reverse().toArray(),
     [],
@@ -23,9 +25,10 @@ export default function ProjectsPage() {
 
     setCreating(true);
     try {
-      await createProject({ name: trimmed, note });
+      const projectId = await createProject({ name: trimmed, note });
       setName('');
       setNote('');
+      router.push(`/projects/${projectId}`);
     } finally {
       setCreating(false);
     }
@@ -77,7 +80,7 @@ export default function ProjectsPage() {
         {!projects ? (
           <p className="text-sm text-gray-600">Loading...</p>
         ) : projects.length === 0 ? (
-          <p className="text-sm text-gray-600">还没有项目，先创建一个。</p>
+          <p className="text-sm text-gray-600">No projects yet. Create one first.</p>
         ) : (
           <ul className="space-y-2">
             {projects.map((p) => (

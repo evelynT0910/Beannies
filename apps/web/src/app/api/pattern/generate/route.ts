@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import sharp from 'sharp';
 
 import { quantizeToBrandPalette, type OutlineTone, type QuantizeMode, type QuantizeQuality, type SubjectBias } from '@/lib/color/medianCut';
-import { BRAND_COLOR_COUNT, BRAND_PALETTES, getBrandPaletteById } from '@/lib/color/brandPalettes';
+import { BRAND_PALETTES, DEFAULT_COLOR_SET_SIZE, FULL_BRAND_COLOR_COUNT, getBrandColorsBySetSize, getBrandPaletteById } from '@/lib/color/brandPalettes';
 
 function clampInt(v: number, min: number, max: number) {
   const n = Math.floor(v);
@@ -81,6 +81,11 @@ export async function POST(req: Request) {
     const height = clampInt(rawHeight, 1, 256);
     const preserveAspectRatio = String(form.get('preserveAspectRatio') ?? 'true') !== 'false';
     const brandId = String(form.get('brandId') ?? '');
+    const colorSetSize = clampInt(
+      Number(form.get('colorSetSize') ?? DEFAULT_COLOR_SET_SIZE),
+      1,
+      FULL_BRAND_COLOR_COUNT,
+    );
     const mode = String(form.get('mode') ?? 'full') as QuantizeMode;
     const quality = String(form.get('quality') ?? 'balanced') as QuantizeQuality;
     const outlineTone = String(form.get('outlineTone') ?? 'dark') as OutlineTone;
@@ -130,11 +135,12 @@ export async function POST(req: Request) {
     }
 
     const brand = getBrandPaletteById(brandId) ?? BRAND_PALETTES[0];
+    const selectedColors = getBrandColorsBySetSize(brand.id, colorSetSize);
     const q = quantizeToBrandPalette({
       rgba,
       width: resized.info.width,
       height: resized.info.height,
-      colors: brand.colors.slice(0, BRAND_COLOR_COUNT),
+      colors: selectedColors,
       mode: mode === 'subject' ? 'subject' : 'full',
       quality: quality === 'clean' || quality === 'detailed' ? quality : 'balanced',
       outlineTone:

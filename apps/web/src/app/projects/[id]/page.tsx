@@ -23,9 +23,11 @@ import {
 import type { OutlineTone, QuantizeMode, QuantizeQuality } from '@/lib/color/medianCut';
 import { generatePattern } from '@/services/apiClient/computeClient';
 import {
-  BRAND_COLOR_COUNT,
   BRAND_PALETTES,
+  COLOR_SET_SIZES,
+  DEFAULT_COLOR_SET_SIZE,
   DEFAULT_BRAND_ID,
+  FULL_BRAND_COLOR_COUNT,
   getBrandPaletteById,
 } from '@/lib/color/brandPalettes';
 import {
@@ -46,8 +48,9 @@ const DEFAULT_HEIGHT = 64;
 const DEFAULT_LOCK_ASPECT = true;
 const DEFAULT_MODE: QuantizeMode = 'full';
 const DEFAULT_QUALITY: QuantizeQuality = 'balanced';
-const DEFAULT_OUTLINE_TONE: OutlineTone = 'dark';
+const DEFAULT_OUTLINE_TONE: OutlineTone = 'none';
 const DEFAULT_OUTLINE_WIDTH = 1;
+const DEFAULT_COLOR_SET = DEFAULT_COLOR_SET_SIZE;
 const SETTINGS_STORAGE_PREFIX = 'beannies:project:generate-settings:v1:';
 
 type ProjectGenerateSettings = {
@@ -55,6 +58,7 @@ type ProjectGenerateSettings = {
   height: number;
   lockAspect: boolean;
   brandId: string;
+  colorSetSize: number;
   mode: QuantizeMode;
   quality: QuantizeQuality;
   outlineTone: OutlineTone;
@@ -82,6 +86,8 @@ function parseSettings(projectId: string): ProjectGenerateSettings | null {
       parsed.outlineTone === 'none' || parsed.outlineTone === 'black' || parsed.outlineTone === 'dark'
         ? parsed.outlineTone
         : DEFAULT_OUTLINE_TONE;
+    const colorSetSizeRaw = Number(parsed.colorSetSize ?? DEFAULT_COLOR_SET);
+    const colorSetSize = COLOR_SET_SIZES.includes(colorSetSizeRaw) ? colorSetSizeRaw : DEFAULT_COLOR_SET;
 
     return {
       width: clampSize(parsed.width ?? DEFAULT_WIDTH),
@@ -92,6 +98,7 @@ function parseSettings(projectId: string): ProjectGenerateSettings | null {
         typeof parsed.brandId === 'string' && parsed.brandId
           ? parsed.brandId
           : DEFAULT_BRAND_ID,
+      colorSetSize,
       mode,
       quality,
       outlineTone,
@@ -131,6 +138,7 @@ export default function ProjectDetailPage() {
   const [aspectRatio, setAspectRatio] = useState(1);
   const [lockAspect, setLockAspect] = useState(DEFAULT_LOCK_ASPECT);
   const [brandId, setBrandId] = useState(DEFAULT_BRAND_ID);
+  const [colorSetSize, setColorSetSize] = useState(DEFAULT_COLOR_SET);
   const [mode, setMode] = useState<QuantizeMode>(DEFAULT_MODE);
   const [quality, setQuality] = useState<QuantizeQuality>(DEFAULT_QUALITY);
   const [outlineTone, setOutlineTone] = useState<OutlineTone>(DEFAULT_OUTLINE_TONE);
@@ -173,6 +181,7 @@ export default function ProjectDetailPage() {
       setHeight(restored.height);
       setLockAspect(restored.lockAspect);
       setBrandId(restored.brandId);
+      setColorSetSize(restored.colorSetSize);
       setMode(restored.mode);
       setQuality(restored.quality);
       setOutlineTone(restored.outlineTone);
@@ -182,6 +191,7 @@ export default function ProjectDetailPage() {
       setHeight(DEFAULT_HEIGHT);
       setLockAspect(DEFAULT_LOCK_ASPECT);
       setBrandId(DEFAULT_BRAND_ID);
+      setColorSetSize(DEFAULT_COLOR_SET);
       setMode(DEFAULT_MODE);
       setQuality(DEFAULT_QUALITY);
       setOutlineTone(DEFAULT_OUTLINE_TONE);
@@ -198,6 +208,7 @@ export default function ProjectDetailPage() {
         height: clampSize(height),
         lockAspect,
         brandId,
+        colorSetSize,
         mode,
         quality,
         outlineTone,
@@ -213,6 +224,7 @@ export default function ProjectDetailPage() {
     height,
     lockAspect,
     brandId,
+    colorSetSize,
     mode,
     quality,
     outlineTone,
@@ -574,6 +586,7 @@ export default function ProjectDetailPage() {
         height: clampSize(height),
         preserveAspectRatio: true,
         brandId: brand.id,
+        colorSetSize,
         mode,
         quality,
         outlineTone,
@@ -597,7 +610,7 @@ export default function ProjectDetailPage() {
         brandId: data.brandId ?? brand.id,
       });
 
-      setStatus(`Saved ${data.width} x ${data.height} pattern with ${BRAND_COLOR_COUNT} brand colors.`);
+      setStatus(`Saved ${data.width} x ${data.height} pattern with ${data.paletteCodes.length} colors.`);
     } catch (e) {
       setStatus(`Failed: ${(e as Error).message}`);
     } finally {
@@ -707,6 +720,21 @@ export default function ProjectDetailPage() {
             </label>
 
             <label className="space-y-1 text-sm block">
+              <div className="text-gray-700">Color set</div>
+              <select
+                className="w-full rounded border px-2 py-1"
+                value={colorSetSize}
+                onChange={(e) => setColorSetSize(Number(e.target.value))}
+              >
+                {COLOR_SET_SIZES.map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="space-y-1 text-sm block">
               <div className="text-gray-700">Mode</div>
               <select className="w-full rounded border px-2 py-1" value={mode} onChange={(e) => setMode(e.target.value as QuantizeMode)}>
                 <option value="full">Full image</option>
@@ -786,7 +814,7 @@ export default function ProjectDetailPage() {
               Keep aspect ratio
             </label>
 
-            <div className="text-xs text-gray-600">Colors: fixed to {BRAND_COLOR_COUNT}</div>
+            <div className="text-xs text-gray-600">Selected color set: {colorSetSize}</div>
 
             <button
               className="rounded border px-3 py-1 text-sm hover:bg-gray-50 disabled:opacity-50"

@@ -7,7 +7,11 @@ from typing import Literal
 import cv2
 import numpy as np
 
-from app.models.brand_palettes import BRAND_COLOR_COUNT, get_brand_palette
+from app.models.brand_palettes import (
+    DEFAULT_COLOR_SET_SIZE,
+    get_brand_palette,
+    get_brand_palette_colors_by_set_size,
+)
 
 QuantizeMode = Literal["full", "subject"]
 QuantizeQuality = Literal["clean", "balanced", "detailed"]
@@ -660,6 +664,7 @@ def run_quantize_pipeline(
     mode: QuantizeMode,
     quality: QuantizeQuality,
     preserve_aspect_ratio: bool = True,
+    color_set_size: int = DEFAULT_COLOR_SET_SIZE,
     outline_tone: OutlineTone = "dark",
     outline_width: int = 1,
     alpha_threshold: int = 1,
@@ -678,7 +683,8 @@ def run_quantize_pipeline(
     out_h, out_w = rgba.shape[:2]
 
     brand = get_brand_palette(brand_id)
-    colors = brand.colors[:BRAND_COLOR_COUNT]
+    color_set_size = _clamp_int(color_set_size, 1, 295)
+    colors = get_brand_palette_colors_by_set_size(brand.id, color_set_size)
     if not colors:
         raise ValueError("Brand palette is empty.")
 

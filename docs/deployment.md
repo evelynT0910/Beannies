@@ -35,6 +35,7 @@ npm run dev
 - Deploy web and compute as separate services.
 - Set `COMPUTE_BASE_URL` in web runtime env to internal/private compute URL.
 - Keep `services/compute/app/models/brand_palettes.json` synced with `apps/web/src/data/brand-palettes.json` by running:
+- Keep `services/compute/app/models/brand_palettes.json` and `services/compute/app/models/mard_sets.json` synced from web data by running:
 ```bash
 node infra/scripts/export-palettes.ts
 ```

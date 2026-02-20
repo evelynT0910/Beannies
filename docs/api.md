@@ -12,6 +12,7 @@ Fields:
 - `height`: target max height, `1..256`
 - `preserveAspectRatio`: `true | false`
 - `brandId`: e.g. `mard`, `coco`, `manman`, `panpan`, `mixiaowo`
+- `colorSetSize`: official set size (e.g. `24/48/.../221/295`)
 - `mode`: `full | subject`
 - `quality`: `clean | balanced | detailed`
 - `outlineTone`: `none | dark | black`
@@ -49,6 +50,7 @@ Fields:
 - `file` (or `image`): image file
 - `width`, `height`
 - `brandId`
+- `colorSetSize`
 - `preserveAspectRatio`
 - `quality`
 - `outlineTone`
@@ -62,6 +64,7 @@ Request is `multipart/form-data`.
 
 Fields:
 - All fields from full endpoint
+- `colorSetSize`
 - `subjectBias`
 - `subjectBoxX`, `subjectBoxY`, `subjectBoxW`, `subjectBoxH` (normalized, optional)
 
