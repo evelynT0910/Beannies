@@ -9,6 +9,7 @@ export async function saveQuantizedPattern(input: {
   indices: Uint16Array;
   counts: Record<string, number>;
   brandId?: string;
+  colorSetSize?: number;
   rgba?: Uint8ClampedArray;
 }) {
   const now = Date.now();
@@ -23,6 +24,7 @@ export async function saveQuantizedPattern(input: {
     indices: input.indices,
     counts: input.counts,
     brandId: input.brandId,
+    colorSetSize: input.colorSetSize,
     rgba: input.rgba,
     createdAt: now,
     updatedAt: now,
@@ -42,10 +44,14 @@ export async function updatePatternEdits(input: {
   patternId: string;
   indices: Uint16Array;
   counts: Record<string, number>;
+  palette?: Uint8Array;
+  paletteCodes?: string[];
 }) {
   await db.patterns.update(input.patternId, {
     indices: input.indices,
     counts: input.counts,
+    palette: input.palette,
+    paletteCodes: input.paletteCodes,
     updatedAt: Date.now(),
   });
 }

@@ -14,6 +14,7 @@ export type Project = {
 export type InventoryItem = {
   id: string;
   color: string;
+  colorId?: number;
   qty: number;
   updatedAt: number;
 };
@@ -31,6 +32,7 @@ export type Pattern = {
   indices?: Uint16Array;
 
   brandId?: string;
+  colorSetSize?: number;
   paletteCodes?: string[];
   counts?: Record<string, number>;
 

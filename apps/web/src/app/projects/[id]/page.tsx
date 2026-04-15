@@ -38,6 +38,12 @@ import {
   suggestChartCellSize,
   toUint8Array,
 } from '@/features/patterns/pattern.render';
+import {
+  DEFAULT_PATTERN_EXPORT_OPTIONS,
+  exportPatternPdf,
+  exportPatternPng,
+  exportPatternZip,
+} from '@/features/patterns/pattern.exchange';
 
 const pickedImageCacheByProjectId = new Map<string, File>();
 const subjectHintCacheByProjectId = new Map<string, SubjectHint | null>();
@@ -147,6 +153,16 @@ export default function ProjectDetailPage() {
   const [file, setFile] = useState<File | null>(null);
   const [status, setStatus] = useState('');
   const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportShowAxis, setExportShowAxis] = useState(DEFAULT_PATTERN_EXPORT_OPTIONS.showAxis);
+  const [exportShowLabels, setExportShowLabels] = useState(DEFAULT_PATTERN_EXPORT_OPTIONS.showLabels);
+  const [exportLabelBrand, setExportLabelBrand] = useState<'auto' | string>(DEFAULT_PATTERN_EXPORT_OPTIONS.labelBrand);
+  const [exportIncludeSnapshot, setExportIncludeSnapshot] = useState(
+    DEFAULT_PATTERN_EXPORT_OPTIONS.includeColorSnapshot,
+  );
+  const [exportUseRle, setExportUseRle] = useState(
+    DEFAULT_PATTERN_EXPORT_OPTIONS.gridEncoding === 'rle',
+  );
   const [settingsLoadedProjectId, setSettingsLoadedProjectId] = useState<string | null>(null);
   const [cropOpen, setCropOpen] = useState(false);
   const [cropSourceFile, setCropSourceFile] = useState<File | null>(null);
@@ -373,7 +389,7 @@ export default function ProjectDetailPage() {
           subjectHint: hintToPersist ?? null,
         });
       } catch {
-        setStatus('Image draft cache failed to save. Refresh may require re-selecting the file.');
+        setStatus('图片草稿缓存保存失败，刷新后可能需要重新选择图片。');
       }
     } else {
       pickedImageCacheByProjectId.delete(projectId);
@@ -382,7 +398,7 @@ export default function ProjectDetailPage() {
       try {
         await clearProjectImageDraft(projectId);
       } catch {
-        setStatus('Image draft cache failed to clear.');
+        setStatus('图片草稿缓存清理失败。');
       }
     }
     if (!nextFile) return;
@@ -569,17 +585,17 @@ export default function ProjectDetailPage() {
 
   async function onGenerateAndSave() {
     if (!file) {
-      setStatus('Please choose an image first.');
+      setStatus('请先选择图片。');
       return;
     }
 
     const brand = getBrandPaletteById(brandId) ?? BRAND_PALETTES[0];
 
     setSaving(true);
-    setStatus('Uploading image...');
+    setStatus('正在上传图片...');
 
     try {
-      setStatus(`Generating (${mode}/${quality})...`);
+      setStatus(`正在生成（${mode}/${quality}）...`);
       const data = await generatePattern({
         file,
         width: clampSize(width),
@@ -598,7 +614,7 @@ export default function ProjectDetailPage() {
       const palette = Uint8Array.from(data.palette);
       const indices = Uint16Array.from(data.indices);
 
-      setStatus('Saving pattern...');
+      setStatus('正在保存图纸...');
       await saveQuantizedPattern({
         projectId,
         width: data.width,
@@ -608,23 +624,113 @@ export default function ProjectDetailPage() {
         indices,
         counts: data.counts,
         brandId: data.brandId ?? brand.id,
+        colorSetSize,
       });
 
-      setStatus(`Saved ${data.width} x ${data.height} pattern with ${data.paletteCodes.length} colors.`);
+      setStatus(`已保存 ${data.width} x ${data.height} 图纸，使用 ${data.paletteCodes.length} 种颜色。`);
     } catch (e) {
-      setStatus(`Failed: ${(e as Error).message}`);
+      setStatus(`失败：${(e as Error).message}`);
     } finally {
       setSaving(false);
+    }
+  }
+
+  function buildExportOptions() {
+    return {
+      showAxis: exportShowAxis,
+      showLabels: exportShowLabels,
+      labelBrand: exportLabelBrand,
+      includeColorSnapshot: exportIncludeSnapshot,
+      gridEncoding: exportUseRle ? 'rle' : 'raw',
+    } as const;
+  }
+
+  async function onExportPatternZip() {
+    if (!patternForView) {
+      setStatus('没有可导出的图纸。');
+      return;
+    }
+
+    setExporting(true);
+    try {
+      const warnings = await exportPatternZip({
+        projectName: project?.name ?? 'project',
+        pattern: patternForView,
+        options: buildExportOptions(),
+      });
+      if (warnings.length > 0) {
+        setStatus(`ZIP 导出完成，包含 ${warnings.length} 条提示。`);
+      } else {
+        setStatus('图纸 ZIP 导出成功。');
+      }
+    } catch (e) {
+      setStatus(`导出失败：${(e as Error).message}`);
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  async function onExportPatternOnlyPng() {
+    if (!patternForView) {
+      setStatus('没有可导出的图纸。');
+      return;
+    }
+
+    setExporting(true);
+    try {
+      const options = buildExportOptions();
+      const warnings = await exportPatternPng({
+        projectName: project?.name ?? 'project',
+        pattern: patternForView,
+        options: {
+          showAxis: options.showAxis,
+          showLabels: options.showLabels,
+          labelBrand: options.labelBrand,
+        },
+      });
+      if (warnings.length > 0) {
+        setStatus(`PNG 导出完成，包含 ${warnings.length} 条提示。`);
+      } else {
+        setStatus('PNG 导出成功。');
+      }
+    } catch (e) {
+      setStatus(`导出失败：${(e as Error).message}`);
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  async function onExportPrintPdf() {
+    if (!patternForView) {
+      setStatus('没有可导出的图纸。');
+      return;
+    }
+
+    setExporting(true);
+    try {
+      const warnings = await exportPatternPdf({
+        projectName: project?.name ?? 'project',
+        pattern: patternForView,
+        options: buildExportOptions(),
+      });
+      if (warnings.length > 0) {
+        setStatus(`PDF 导出完成，包含 ${warnings.length} 条提示。`);
+      } else {
+        setStatus('PDF 导出成功。');
+      }
+    } catch (e) {
+      setStatus(`导出失败：${(e as Error).message}`);
+    } finally {
+      setExporting(false);
     }
   }
 
   if (!project) {
     return (
       <div className="space-y-3">
-        <h1 className="text-xl font-semibold">Project</h1>
-        <p className="text-sm text-gray-600">Project not found (or still loading).</p>
+        <p className="text-sm text-gray-600">项目不存在或仍在加载中。</p>
         <Link href="/projects" className="text-sm hover:underline">
-          Back to Projects
+          返回项目列表
         </Link>
       </div>
     );
@@ -656,32 +762,32 @@ export default function ProjectDetailPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="truncate text-xl font-semibold">{project.name}</h1>
-          <p className="text-sm text-gray-600">{project.note || 'No note.'}</p>
+          <div className="truncate text-lg font-medium">{project.name}</div>
+          <p className="text-sm text-gray-600">{project.note || '无备注。'}</p>
         </div>
 
         <Link
           href={`/projects/${projectId}/editor`}
           className="rounded border px-3 py-1 text-sm hover:bg-gray-50"
         >
-          Open Editor
+          打开编辑器
         </Link>
       </div>
 
       <section className="rounded border p-4 space-y-4">
-        <h2 className="font-medium">Import Image - Brand Quantize - Save</h2>
+        <h2 className="font-medium">导入图片 - 品牌量化 - 保存</h2>
 
         <div className="grid gap-4 md:grid-cols-3">
           <div className="space-y-3 md:col-span-1">
             <div>
-              <div className="mb-1 text-sm text-gray-700">Choose image</div>
+              <div className="mb-1 text-sm text-gray-700">选择图片</div>
               <button
                 type="button"
                 className="w-full rounded border-2 border-dashed border-gray-400 p-4 text-left text-sm hover:bg-gray-50"
                 onClick={() => fileInputRef.current?.click()}
               >
-                <div className="font-medium">Add / Select file</div>
-                <div className="text-gray-600">{file ? file.name : 'No file selected'}</div>
+                <div className="font-medium">添加 / 选择文件</div>
+                <div className="text-gray-600">{file ? file.name : '未选择文件'}</div>
               </button>
               <input
                 ref={fileInputRef}
@@ -699,13 +805,13 @@ export default function ProjectDetailPage() {
                   className="mt-2 rounded border px-2 py-1 text-xs text-gray-700 hover:bg-gray-50"
                   onClick={() => void onPickFile(null, null)}
                 >
-                  Remove image
+                  移除图片
                 </button>
               )}
             </div>
 
             <label className="space-y-1 text-sm block">
-              <div className="text-gray-700">Brand</div>
+              <div className="text-gray-700">品牌</div>
               <select
                 className="w-full rounded border px-2 py-1"
                 value={brandId}
@@ -720,7 +826,7 @@ export default function ProjectDetailPage() {
             </label>
 
             <label className="space-y-1 text-sm block">
-              <div className="text-gray-700">Color set</div>
+              <div className="text-gray-700">色卡规格</div>
               <select
                 className="w-full rounded border px-2 py-1"
                 value={colorSetSize}
@@ -735,38 +841,38 @@ export default function ProjectDetailPage() {
             </label>
 
             <label className="space-y-1 text-sm block">
-              <div className="text-gray-700">Mode</div>
+              <div className="text-gray-700">模式</div>
               <select className="w-full rounded border px-2 py-1" value={mode} onChange={(e) => setMode(e.target.value as QuantizeMode)}>
-                <option value="full">Full image</option>
-                <option value="subject">Extract subject</option>
+                <option value="full">整图处理</option>
+                <option value="subject">提取主体</option>
               </select>
             </label>
 
             <label className="space-y-1 text-sm block">
-              <div className="text-gray-700">Quality</div>
+              <div className="text-gray-700">质量</div>
               <select className="w-full rounded border px-2 py-1" value={quality} onChange={(e) => setQuality(e.target.value as QuantizeQuality)}>
-                <option value="clean">Clean</option>
-                <option value="balanced">Balanced</option>
-                <option value="detailed">Detailed</option>
+                <option value="clean">干净</option>
+                <option value="balanced">平衡</option>
+                <option value="detailed">细节</option>
               </select>
             </label>
 
             <div className="flex items-end gap-3 text-sm">
               <label className="space-y-1">
-                <div className="text-gray-700">Outline</div>
+                <div className="text-gray-700">描边</div>
                 <select
                   className="w-24 rounded border px-2 py-1"
                   value={outlineTone}
                   onChange={(e) => setOutlineTone(e.target.value as OutlineTone)}
                 >
-                  <option value="none">None</option>
-                  <option value="dark">Dark</option>
-                  <option value="black">Black</option>
+                  <option value="none">无</option>
+                  <option value="dark">深色</option>
+                  <option value="black">黑色</option>
                 </select>
               </label>
 
               <label className="space-y-1">
-                <div className="text-gray-700">Width</div>
+                <div className="text-gray-700">宽度</div>
                 <select
                   className="w-20 rounded border px-2 py-1"
                   value={outlineWidth}
@@ -781,7 +887,7 @@ export default function ProjectDetailPage() {
 
             <div className="flex items-end gap-3 text-sm">
               <label className="space-y-1">
-                <div className="text-gray-700">Width</div>
+                <div className="text-gray-700">宽度</div>
                 <input
                   className="w-24 rounded border px-2 py-1"
                   type="number"
@@ -793,7 +899,7 @@ export default function ProjectDetailPage() {
               </label>
 
               <label className="space-y-1">
-                <div className="text-gray-700">Height</div>
+                <div className="text-gray-700">高度</div>
                 <input
                   className="w-24 rounded border px-2 py-1"
                   type="number"
@@ -811,17 +917,17 @@ export default function ProjectDetailPage() {
                 checked={lockAspect}
                 onChange={(e) => setLockAspect(e.target.checked)}
               />
-              Keep aspect ratio
+              保持宽高比
             </label>
 
-            <div className="text-xs text-gray-600">Selected color set: {colorSetSize}</div>
+            <div className="text-xs text-gray-600">已选色卡规格：{colorSetSize}</div>
 
             <button
               className="rounded border px-3 py-1 text-sm hover:bg-gray-50 disabled:opacity-50"
               onClick={onGenerateAndSave}
               disabled={saving || !file}
             >
-              {saving ? 'Working...' : 'Generate & Save'}
+              {saving ? '处理中...' : '生成并保存'}
             </button>
 
             {status && <p className="text-sm text-gray-600">{status}</p>}
@@ -829,10 +935,96 @@ export default function ProjectDetailPage() {
 
           <div className="space-y-4 md:col-span-2">
             <div className="rounded border p-3">
-              <div className="flex items-center justify-between">
-                <div className="text-sm text-gray-700">Latest saved chart</div>
-                {patternForView && <div className="text-xs text-gray-600">{previewSizeText}</div>}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-sm text-gray-700">最新保存图纸</div>
+                {patternForView && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="text-xs text-gray-600">{previewSizeText}</div>
+                    <button
+                      type="button"
+                      className="rounded border bg-black px-2 py-1 text-xs text-white hover:opacity-90 disabled:opacity-50"
+                      onClick={() => void onExportPatternZip()}
+                      disabled={exporting}
+                    >
+                      {exporting ? '处理中...' : '导出工程包（ZIP）'}
+                    </button>
+                    <button
+                      type="button"
+                      className="rounded border px-2 py-1 text-xs hover:bg-gray-50"
+                      onClick={() => void onExportPatternOnlyPng()}
+                      disabled={exporting}
+                    >
+                      导出图片（PNG）
+                    </button>
+                    <button
+                      type="button"
+                      className="rounded border px-2 py-1 text-xs hover:bg-gray-50"
+                      onClick={() => void onExportPrintPdf()}
+                      disabled={exporting}
+                    >
+                      导出打印稿（PDF）
+                    </button>
+                  </div>
+                )}
               </div>
+
+              {patternForView && (
+                <details className="mt-2 rounded border p-2 text-sm">
+                  <summary className="cursor-pointer select-none text-gray-700">高级导出设置</summary>
+                  <div className="mt-2 grid gap-2 md:grid-cols-2">
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={exportShowAxis}
+                        onChange={(e) => setExportShowAxis(e.target.checked)}
+                      />
+                      <span>显示坐标轴</span>
+                    </label>
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={exportShowLabels}
+                        onChange={(e) => setExportShowLabels(e.target.checked)}
+                      />
+                      <span>格内显示色号</span>
+                    </label>
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={exportIncludeSnapshot}
+                        onChange={(e) => setExportIncludeSnapshot(e.target.checked)}
+                      />
+                      <span>包含颜色快照</span>
+                    </label>
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={exportUseRle}
+                        onChange={(e) => setExportUseRle(e.target.checked)}
+                      />
+                      <span>使用游程编码</span>
+                    </label>
+                    <label className="space-y-1">
+                      <div className="text-xs text-gray-600">色号品牌</div>
+                      <select
+                        className="w-full rounded border px-2 py-1 text-xs"
+                        value={exportLabelBrand}
+                        onChange={(e) => setExportLabelBrand(e.target.value)}
+                      >
+                        <option value="auto">自动（当前品牌）</option>
+                        {BRAND_PALETTES.map((brand) => (
+                          <option key={brand.id} value={brand.id}>
+                            {brand.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className="text-xs text-gray-600">
+                      PDF 默认纸张：A4
+                    </div>
+                  </div>
+                </details>
+              )}
 
               {patternForView ? (
                 <div className="mt-3 flex gap-4">
@@ -846,9 +1038,9 @@ export default function ProjectDetailPage() {
 
                   <div className="min-w-0 w-64 space-y-4">
                     <div>
-                      <div className="mb-2 text-sm font-medium">Counts</div>
+                      <div className="mb-2 text-sm font-medium">用量统计</div>
                       {!counts || Object.keys(counts).length === 0 ? (
-                        <p className="text-sm text-gray-600">No counts available.</p>
+                        <p className="text-sm text-gray-600">暂无用量统计。</p>
                       ) : (
                         <ul className="space-y-1 text-sm">
                           {Object.entries(counts)
@@ -873,7 +1065,7 @@ export default function ProjectDetailPage() {
                   </div>
                 </div>
               ) : (
-                <p className="mt-2 text-sm text-gray-600">No pattern saved yet.</p>
+                <p className="mt-2 text-sm text-gray-600">还没有保存图纸。</p>
               )}
             </div>
           </div>
@@ -884,19 +1076,19 @@ export default function ProjectDetailPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
           <div className="w-full max-w-3xl rounded-lg bg-white p-4 shadow-xl space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="font-medium">Crop image</h3>
+              <h3 className="font-medium">裁剪图片</h3>
               <button className="rounded border px-2 py-1 text-sm hover:bg-gray-50" onClick={resetCropModal}>
-                Cancel
+                取消
               </button>
             </div>
-            <p className="text-xs text-gray-600">Drag on the image to select crop area.</p>
+            <p className="text-xs text-gray-600">在图片上拖拽选择裁剪区域。</p>
 
             <div className="overflow-auto rounded border bg-gray-50 p-2">
               <div className="inline-block relative">
                 <img
                   ref={cropImgRef}
                   src={cropSourceUrl}
-                  alt="Crop preview"
+                  alt="裁剪预览"
                   className="max-h-[70vh] w-auto select-none"
                   draggable={false}
                   onLoad={() => {
@@ -968,10 +1160,10 @@ export default function ProjectDetailPage() {
                   await onPickFile(original, nextHint);
                 }}
               >
-                Use original
+                使用原图
               </button>
               <button className="rounded border px-3 py-1 text-sm hover:bg-gray-50" onClick={() => void onApplyCrop()}>
-                Apply crop
+                应用裁剪
               </button>
             </div>
           </div>
@@ -980,4 +1172,7 @@ export default function ProjectDetailPage() {
     </div>
   );
 }
+
+
+
 
